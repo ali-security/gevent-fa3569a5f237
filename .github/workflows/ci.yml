@@ -134,9 +134,17 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     # Linux legs setup-python no longer serves run in a prebuilt python image;
-    # '' runs the leg on the host.
-    container: ${{ matrix.image }}
+    # an empty image runs the leg on the host. Docker's default seccomp profile
+    # blocks io_uring, which libev's iouring backend tests use (upstream's
+    # make-manylinux runs its containers unconfined too).
+    container:
+      image: ${{ matrix.image }}
+      options: --security-opt seccomp=unconfined
     timeout-minutes: 50
+    defaults:
+      run:
+        # The host's default shell; a container's default is `sh -e`.
+        shell: bash -e {0}
     strategy:
       fail-fast: false
       matrix:
@@ -212,12 +220,18 @@ jobs:
           sed -i '/security/d' /etc/apt/sources.list
       - name: checkout
         uses: actions/checkout@v4
-      - name: Prepare the python image (sudo, git safe.directory, pip)
+      - name: Prepare the python image (sudo, git safe.directory, pip, stdlib test package)
         # The image runs as root and has no sudo, which the steps below use; its
         # pip predates `pip cache`, which the cache steps below use, and root's
         # pip disables a cache in the runner-owned $HOME, so keep it under /root.
+        # The image strips the stdlib `test` package, which gevent's test support
+        # and patched stdlib tests import; restore it from the matching release.
         if: matrix.image != ''
         run: |
+          v=$(python -c 'import platform; print(platform.python_version())')
+          stdlib=$(python -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')
+          curl -sSL "https://www.python.org/ftp/python/$v/Python-$v.tgz" | tar xz -C "$stdlib" --strip-components=2 "Python-$v/Lib/test"
+          python -c 'import test.support'
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -477,8 +491,14 @@ jobs:
 
   test_no_embed:
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
+      options: --security-opt seccomp=unconfined
     timeout-minutes: 50
+    defaults:
+      run:
+        # The host's default shell; a container's default is `sh -e`.
+        shell: bash -e {0}
     strategy:
       fail-fast: false
       matrix:
@@ -498,12 +518,18 @@ jobs:
           sed -i '/security/d' /etc/apt/sources.list
       - name: checkout
         uses: actions/checkout@v4
-      - name: Prepare the python image (sudo, git safe.directory, pip)
+      - name: Prepare the python image (sudo, git safe.directory, pip, stdlib test package)
         # The image runs as root and has no sudo, which the steps below use; its
         # pip predates `pip cache`, which the cache steps below use, and root's
         # pip disables a cache in the runner-owned $HOME, so keep it under /root.
+        # The image strips the stdlib `test` package, which gevent's test support
+        # and patched stdlib tests import; restore it from the matching release.
         if: matrix.image != ''
         run: |
+          v=$(python -c 'import platform; print(platform.python_version())')
+          stdlib=$(python -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')
+          curl -sSL "https://www.python.org/ftp/python/$v/Python-$v.tgz" | tar xz -C "$stdlib" --strip-components=2 "Python-$v/Lib/test"
+          python -c 'import test.support'
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
