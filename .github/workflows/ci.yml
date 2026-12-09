@@ -220,7 +220,7 @@ jobs:
           sed -i '/security/d' /etc/apt/sources.list
       - name: checkout
         uses: actions/checkout@v4
-      - name: Prepare the python image (sudo, git safe.directory, pip, stdlib test package)
+      - name: Prepare the python image (sudo, git safe.directory, pip, stdlib test package, OpenSSL policy)
         # The image runs as root and has no sudo, which the steps below use; its
         # pip predates `pip cache`, which the cache steps below use, and root's
         # pip disables a cache in the runner-owned $HOME, so keep it under /root.
@@ -232,6 +232,10 @@ jobs:
           stdlib=$(python -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')
           curl -sSL "https://www.python.org/ftp/python/$v/Python-$v.tgz" | tar xz -C "$stdlib" --strip-components=2 "Python-$v/Lib/test"
           python -c 'import test.support'
+          # Debian raises OpenSSL's floor to TLS 1.2 and SECLEVEL 2; upstream's
+          # ubuntu-18.04 ran OpenSSL 1.1.1 with its own defaults, which the
+          # stdlib TLS tests (e.g. 3.6's test_ftplib) assume.
+          sed -i '/^MinProtocol = TLSv1.2/d; s/^CipherString = DEFAULT@SECLEVEL=2/CipherString = DEFAULT@SECLEVEL=1/' /etc/ssl/openssl.cnf
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -518,7 +522,7 @@ jobs:
           sed -i '/security/d' /etc/apt/sources.list
       - name: checkout
         uses: actions/checkout@v4
-      - name: Prepare the python image (sudo, git safe.directory, pip, stdlib test package)
+      - name: Prepare the python image (sudo, git safe.directory, pip, stdlib test package, OpenSSL policy)
         # The image runs as root and has no sudo, which the steps below use; its
         # pip predates `pip cache`, which the cache steps below use, and root's
         # pip disables a cache in the runner-owned $HOME, so keep it under /root.
@@ -530,6 +534,10 @@ jobs:
           stdlib=$(python -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')
           curl -sSL "https://www.python.org/ftp/python/$v/Python-$v.tgz" | tar xz -C "$stdlib" --strip-components=2 "Python-$v/Lib/test"
           python -c 'import test.support'
+          # Debian raises OpenSSL's floor to TLS 1.2 and SECLEVEL 2; upstream's
+          # ubuntu-18.04 ran OpenSSL 1.1.1 with its own defaults, which the
+          # stdlib TLS tests (e.g. 3.6's test_ftplib) assume.
+          sed -i '/^MinProtocol = TLSv1.2/d; s/^CipherString = DEFAULT@SECLEVEL=2/CipherString = DEFAULT@SECLEVEL=1/' /etc/ssl/openssl.cnf
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
