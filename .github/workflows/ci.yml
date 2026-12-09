@@ -118,7 +118,7 @@ jobs:
         # forever. Likewise, don't build or even configure c-ares; in the emulated platform
         # it takes at least 15 minutes and often much longer.
         env:
-          DOCKER_IMAGE: quay.io/pypa/manylinux2014_aarch64:2021-12-05-142ef77
+          DOCKER_IMAGE: quay.io/pypa/manylinux2014_aarch64:2021-11-20-f410d11
           GEVENTTEST_SKIP_ALL: 1
           GEVENTSETUP_DISABLE_ARES: 1
         run: scripts/releases/make-manylinux
@@ -133,6 +133,9 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
+    # Linux legs setup-python no longer serves run in a prebuilt python image;
+    # '' runs the leg on the host.
+    container: ${{ matrix.image }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -143,7 +146,7 @@ jobs:
         # strictness.
         # The standard library has only been updated with fixes for
         # this in 3.8+.
-        os: [ubuntu-22.04, macos-15-intel, ubuntu-latest]
+        os: [ubuntu-22.04, macos-15-intel, ubuntu-24.04]
         exclude:
           - os: macos-15-intel
             python-version: pypy-2.7
@@ -151,15 +154,15 @@ jobs:
             python-version: pypy-3.7
           - os: macos-15-intel
             python-version: 3.6
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: 2.7
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: pypy-2.7
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: pypy-3.7
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: 3.6
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: 3.7
           - os: ubuntu-22.04
             python-version: 3.8
@@ -182,47 +185,42 @@ jobs:
           - os: macos-15-intel
             python-version: 3.9
             setup-version: '3.9.9'
-          # CPython 3.6/3.7's ssl module does not work with the OpenSSL 3 of
-          # current Ubuntu images; upstream ran these on ubuntu-18.04 (OpenSSL 1.1.1).
+          # setup-python serves none of 2.7/3.6/3.7 on current Ubuntu images:
+          # run them in the official python images. CPython 3.6/3.7's ssl module
+          # does not work with OpenSSL 3; buster/bullseye carry OpenSSL 1.1.1,
+          # as the ubuntu-18.04 upstream ran these on did.
+          - os: ubuntu-22.04
+            python-version: 2.7
+            image: python:2.7-buster
           - os: ubuntu-22.04
             python-version: 3.6
-            openssl11: true
+            image: python:3.6-bullseye
           - os: ubuntu-22.04
             python-version: 3.7
-            openssl11: true
+            image: python:3.7-bullseye
           # setup-python has no 3.10.0 build for current Ubuntu images.
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             python-version: '3.10.0'
             setup-version: '3.10'
     steps:
+      - name: Point buster apt at the Debian archive
+        if: contains(matrix.image, 'buster')
+        run: sed -i 's|deb.debian.org|archive.debian.org|g; /security/d' /etc/apt/sources.list
       - name: checkout
         uses: actions/checkout@v4
-      - name: Build OpenSSL 1.1.1
-        if: matrix.openssl11
+      - name: Prepare the python image (sudo, git safe.directory)
+        # The image runs as root and has no sudo; the steps below use it.
+        if: matrix.image != ''
         run: |
-          unset CC CFLAGS CPPFLAGS
-          curl -sSL https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz | tar xz -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/openssl-1.1.1w"
-          ./config --prefix=/opt/openssl11 --openssldir=/opt/openssl11/ssl shared > /dev/null
-          make -j4 > /dev/null
-          sudo make install_sw > /dev/null
-          sudo mkdir -p /opt/openssl11/ssl
-          sudo ln -s /etc/ssl/certs /opt/openssl11/ssl/certs
+          apt-get update
+          apt-get install -y sudo
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Set up Python ${{ matrix.python-version }}
-        if: ${{ !matrix.macos-pkg }}
-        uses: MatteoH2O1999/setup-python@v4
-        # Keep the gevent build flags out of interpreters built from source;
-        # the openssl11 legs build CPython against the OpenSSL 1.1.1 above.
-        env:
-          CFLAGS: ""
-          CPPFLAGS: ${{ matrix.openssl11 && '-I/opt/openssl11/include' || '' }}
-          LDFLAGS: ${{ matrix.openssl11 && '-L/opt/openssl11/lib -Wl,-rpath,/opt/openssl11/lib' || '' }}
-          PKG_CONFIG_PATH: ${{ matrix.openssl11 && '/opt/openssl11/lib/pkgconfig' || '' }}
-          CC: ""
+        if: ${{ !matrix.macos-pkg && !matrix.image }}
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.setup-version || matrix.python-version }}
-          cache-build: ${{ !matrix.openssl11 }}
-          allow-build: ${{ matrix.openssl11 && 'force' || 'allow' }}
+          cache: pip
       - name: Set up Python ${{ matrix.python-version }} (python.org, macOS)
         # setup-python no longer carries a 10.14-era build of these; use the
         # python.org x86_64 installer and target macOS 10.14 like the others.
@@ -470,26 +468,36 @@ jobs:
 
   test_no_embed:
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.image }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         python-version: [2.7, 3.9]
         os: [ubuntu-22.04]
+        include:
+          # setup-python serves no 2.7; run it in the official python image.
+          - python-version: 2.7
+            image: python:2.7-buster
     steps:
+      - name: Point buster apt at the Debian archive
+        if: contains(matrix.image, 'buster')
+        run: sed -i 's|deb.debian.org|archive.debian.org|g; /security/d' /etc/apt/sources.list
       - name: checkout
         uses: actions/checkout@v4
+      - name: Prepare the python image (sudo, git safe.directory)
+        # The image runs as root and has no sudo; the steps below use it.
+        if: matrix.image != ''
+        run: |
+          apt-get update
+          apt-get install -y sudo
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Set up Python ${{ matrix.python-version }}
-        uses: MatteoH2O1999/setup-python@v4
-        # Keep the gevent build flags out of interpreters built from source.
-        env:
-          CFLAGS: ""
-          CPPFLAGS: ""
-          CC: ""
+        if: ${{ !matrix.image }}
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.setup-version || matrix.python-version }}
-          cache-build: true
-          allow-build: allow
+          cache: pip
       - name: Provide Cython 3.0a9
         # gevent 21.12.0 needs Cython >= 3.0a9 to build, and every Cython 3.0
         # alpha has since been deleted from PyPI. Build it from its release tag
@@ -617,16 +625,18 @@ jobs:
           if [ -f "$f" ]; then cat "$f"; else echo "No gevent test step ran in this job."; fi
 
   linux_wheels:
-    runs-on: ubuntu-latest
+    # setup-python serves 3.9 on ubuntu-24.04, not on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         config:
           # Python version, docker image, short name
-          # Images pinned to the last tag before the 21.12.0 release.
-          - ["3.9", "quay.io/pypa/manylinux2010_x86_64:2021-12-05-142ef77", "manylinux"]
-          - ["3.9", "quay.io/pypa/musllinux_1_1_x86_64:2021-12-05-142ef77", "musllinux"]
+          # Images pinned to the last tag before the 21.12.0 release that quay
+          # still serves (2021-12-05-142ef77 expired).
+          - ["3.9", "quay.io/pypa/manylinux2010_x86_64:2021-11-20-f410d11", "manylinux"]
+          - ["3.9", "quay.io/pypa/musllinux_1_1_x86_64:2021-11-20-f410d11", "musllinux"]
     name: ${{ matrix.config[2] }}
     steps:
       - name: checkout
