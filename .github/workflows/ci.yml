@@ -214,12 +214,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Prepare the python image (sudo, git safe.directory, pip)
         # The image runs as root and has no sudo, which the steps below use; its
-        # pip predates `pip cache`, which the cache steps below use.
+        # pip predates `pip cache`, which the cache steps below use, and root's
+        # pip disables a cache in the runner-owned $HOME, so keep it under /root.
         if: matrix.image != ''
         run: |
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p /root/.cache/pip
+          echo "PIP_CACHE_DIR=/root/.cache/pip" >> "$GITHUB_ENV"
           python -m pip install -U pip
       - name: Set up Python ${{ matrix.python-version }}
         if: ${{ !matrix.macos-pkg && !matrix.image }}
@@ -497,12 +500,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Prepare the python image (sudo, git safe.directory, pip)
         # The image runs as root and has no sudo, which the steps below use; its
-        # pip predates `pip cache`, which the cache steps below use.
+        # pip predates `pip cache`, which the cache steps below use, and root's
+        # pip disables a cache in the runner-owned $HOME, so keep it under /root.
         if: matrix.image != ''
         run: |
           printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
           chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p /root/.cache/pip
+          echo "PIP_CACHE_DIR=/root/.cache/pip" >> "$GITHUB_ENV"
           python -m pip install -U pip
       - name: Set up Python ${{ matrix.python-version }}
         if: ${{ !matrix.image }}
