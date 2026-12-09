@@ -203,18 +203,24 @@ jobs:
             python-version: '3.10.0'
             setup-version: '3.10'
     steps:
-      - name: Point buster apt at the Debian archive
-        if: contains(matrix.image, 'buster')
-        run: sed -i 's|deb.debian.org|archive.debian.org|g; /security/d' /etc/apt/sources.list
-      - name: checkout
-        uses: actions/checkout@v4
-      - name: Prepare the python image (sudo, git safe.directory)
-        # The image runs as root and has no sudo; the steps below use it.
+      - name: Point the python image's apt at live Debian repos
+        # buster moved to archive.debian.org; the buster and bullseye security
+        # pools no longer carry what their indexes list.
         if: matrix.image != ''
         run: |
-          apt-get update
-          apt-get install -y sudo
+          if grep -q buster /etc/apt/sources.list; then sed -i 's|deb.debian.org|archive.debian.org|g' /etc/apt/sources.list; fi
+          sed -i '/security/d' /etc/apt/sources.list
+      - name: checkout
+        uses: actions/checkout@v4
+      - name: Prepare the python image (sudo, git safe.directory, pip)
+        # The image runs as root and has no sudo, which the steps below use; its
+        # pip predates `pip cache`, which the cache steps below use.
+        if: matrix.image != ''
+        run: |
+          printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
+          chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python -m pip install -U pip
       - name: Set up Python ${{ matrix.python-version }}
         if: ${{ !matrix.macos-pkg && !matrix.image }}
         uses: actions/setup-python@v5
@@ -480,18 +486,24 @@ jobs:
           - python-version: 2.7
             image: python:2.7-buster
     steps:
-      - name: Point buster apt at the Debian archive
-        if: contains(matrix.image, 'buster')
-        run: sed -i 's|deb.debian.org|archive.debian.org|g; /security/d' /etc/apt/sources.list
-      - name: checkout
-        uses: actions/checkout@v4
-      - name: Prepare the python image (sudo, git safe.directory)
-        # The image runs as root and has no sudo; the steps below use it.
+      - name: Point the python image's apt at live Debian repos
+        # buster moved to archive.debian.org; the buster and bullseye security
+        # pools no longer carry what their indexes list.
         if: matrix.image != ''
         run: |
-          apt-get update
-          apt-get install -y sudo
+          if grep -q buster /etc/apt/sources.list; then sed -i 's|deb.debian.org|archive.debian.org|g' /etc/apt/sources.list; fi
+          sed -i '/security/d' /etc/apt/sources.list
+      - name: checkout
+        uses: actions/checkout@v4
+      - name: Prepare the python image (sudo, git safe.directory, pip)
+        # The image runs as root and has no sudo, which the steps below use; its
+        # pip predates `pip cache`, which the cache steps below use.
+        if: matrix.image != ''
+        run: |
+          printf '#!/bin/sh\nexec "$@"\n' > /usr/local/bin/sudo
+          chmod +x /usr/local/bin/sudo
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python -m pip install -U pip
       - name: Set up Python ${{ matrix.python-version }}
         if: ${{ !matrix.image }}
         uses: actions/setup-python@v5
